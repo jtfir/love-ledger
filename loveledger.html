@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent"/>
+<meta name="apple-mobile-web-app-title" content="Loveledger"/>
+<title>Loveledger</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react/18.2.0/umd/react.production.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.2.0/umd/react-dom.production.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2/dist/umd/supabase.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.23.2/babel.min.js"></script>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { background: #0a0a0a; color: #f0f0f0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; overscroll-behavior: none; }
+  input, textarea, button { font-family: inherit; }
+  ::-webkit-scrollbar { display: none; }
+  .safe-bottom { padding-bottom: env(safe-area-inset-bottom, 16px); }
+</style>
+</head>
+<body>
+<div id="root"></div>
+<script type="text/babel">
+const { useState, useEffect, useMemo, useCallback, useRef } = React;
+
+// ── Supabase ────────────────────────────────────────────────────────────────
+const SUPA_URL = "https://msbpwljazeewtjhhtnvc.supabase.co";
+const SUPA_KEY = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Im1zYnB3bGphemVld3RqaGh0bnZjIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NzI0MDQ1NjEsImV4cCI6MjA4Nzk4MDU2MX0.EjfF5pK5IFES5w6uX_K-D4Yyl2oN88iXw5mdQK8YtHE";
+const db = supabase.createClient(SUPA_URL, SUPA_KEY);
+
+// ── Config ──────────────────────────────────────────────────────────────────
+const SPOUSES = [
+  { id: "tina", name: "Tina", avatar: "T", color: "#7eb8e8", passcode: "tina" },
+  { id: "jt",   name: "JT",   avatar: "J", color: "#e87c9a", passcode: "jt"   },
+];
+
+const CATEGORIES = [
+  { id: "household",      label: "Household",      emoji: "🏠", color: "#e8c547" },
+  { id: "thoughtfulness", label: "Thoughtfulness", emoji: "💌", color: "#e87c9a" },
+  { id: "quality_time",   label: "Quality Time",   emoji: "⏳", color: "#7eb8e8" },
+  { id: "romance",        label: "Romance",        emoji: "🌹", color: "#e87c9a" },
+  { id: "self_care",      label: "Self-Care",      emoji: "🛁", color: "#9b8fe8" },
+  { id: "communication",  label: "Communication",  emoji: "💬", color: "#7ee8c3" },
+];
+
+const PRESETS = {
+  household:      [{ label:"Did the dishes",pts:1,type:"deposit"},{label:"Cooked dinner",pts:2,type:"deposit"},{label:"Cleaned the house",pts:3,type:"deposit"},{label:"Took out trash",pts:1,type:"deposit"},{label:"Slept in, left mess",pts:2,type:"withdrawal"},{label:"Skipped chores entirely",pts:3,type:"withdrawal"}],
+  thoughtfulness: [{ label:"Bought flowers",pts:3,type:"deposit"},{label:"Left a sweet note",pts:2,type:"deposit"},{label:"Remembered an important date",pts:3,type:"deposit"},{label:"Forgot an important date",pts:4,type:"withdrawal"},{label:"Surprise coffee/snack",pts:2,type:"deposit"}],
+  quality_time:   [{ label:"Date night",pts:4,type:"deposit"},{label:"Movie night together",pts:2,type:"deposit"},{label:"Went to bed at same time",pts:1,type:"deposit"},{label:"Phone-free evening",pts:3,type:"deposit"},{label:"Cancelled plans on them",pts:3,type:"withdrawal"},{label:"Ignored them for screens",pts:2,type:"withdrawal"}],
+  romance:        [{ label:"Spontaneous hug/kiss",pts:2,type:"deposit"},{label:"Planned romantic surprise",pts:5,type:"deposit"},{label:"Complimented sincerely",pts:2,type:"deposit"},{label:"Was cold or distant",pts:3,type:"withdrawal"}],
+  self_care:      [{ label:"Took alone time without asking",pts:2,type:"withdrawal"},{label:"Slept in while they handled everything",pts:3,type:"withdrawal"},{label:"Gave them a day off",pts:4,type:"deposit"},{label:"Encouraged their hobby",pts:2,type:"deposit"}],
+  communication:  [{ label:"Great listening session",pts:3,type:"deposit"},{label:"Checked in during the day",pts:1,type:"deposit"},{label:"Resolved conflict well",pts:4,type:"deposit"},{label:"Dismissed feelings",pts:4,type:"withdrawal"},{label:"Silent treatment",pts:3,type:"withdrawal"}],
+};
+
+const WISH_PRESETS = [
+  {emoji:"💆",label:"Back massage",hint:"The long kind, not the 30-second kind"},
+  {emoji:"🛏️",label:"Breakfast in bed",hint:"With coffee, obviously"},
+  {emoji:"🎬",label:"Pick the movie, no complaints",hint:"Full veto rights, one night"},
+  {emoji:"🧹",label:"Full house clean",hint:"Everything, no reminders needed"},
+  {emoji:"🛁",label:"Uninterrupted bath time",hint:"No knocks, no kids, no nothing"},
+  {emoji:"🍕",label:"Dinner of my choice",hint:"Including that place you don't love"},
+  {emoji:"😴",label:"A morning to sleep in",hint:"Handle the kids/pets/world"},
+  {emoji:"💃",label:"Plan a surprise date",hint:"You handle everything, I just show up"},
+  {emoji:"📵",label:"Phone-free evening together",hint:"Just us, no scrolling"},
+  {emoji:"🧳",label:"A weekend trip",hint:"Just the two of us"},
+];
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+function bal(txs, id) {
+  return txs.filter(t => t.to_user === id && t.status === "accepted")
+    .reduce((s,t) => s + (t.type==="deposit" ? t.pts : -t.pts), 0);
+}
+
+function ago(ts) {
+  const d = Date.now() - ts;
+  if (d < 6e4) return "just now";
+  if (d < 36e5) return Math.floor(d/6e4)+"m ago";
+  if (d < 864e5) return Math.floor(d/36e5)+"h ago";
+  return Math.floor(d/864e5)+"d ago";
+}
+
+function chartPts(txs) {
+  return Array.from({length:8},(_,i)=>{
+    const day = 7-i;
+    const end = Date.now() - day*864e5;
+    const ok = txs.filter(t=>t.status==="accepted" && t.ts<=end);
+    return {label: day===0?"Now":day+"d", tina:bal(ok,"tina"), jt:bal(ok,"jt")};
+  });
+}
+
+// ── UI Atoms ─────────────────────────────────────────────────────────────────
+function Avatar({s, size=32}) {
+  return <div style={{width:size,height:size,borderRadius:"50%",background:s.color+"28",border:`2px solid ${s.color}`,display:"flex",alignItems:"center",justifyContent:"center",color:s.color,fontWeight:800,fontSize:size*0.38,flexShrink:0}}>{s.avatar}</div>;
+}
+
+function BalPill({n}) {
+  const pos = n>=0;
+  return <div style={{display:"inline-flex",alignItems:"center",padding:"3px 10px",borderRadius:20,background:pos?"#1a3a1a":"#3a1a1a",border:`1px solid ${pos?"#4a9a4a":"#9a4a4a"}`,fontSize:12,fontWeight:700,color:pos?"#6de86d":"#e86d6d",fontFamily:"monospace"}}>{pos?"+":""}{n} pts</div>;
+}
+
+function Spinner() {
+  return <div style={{display:"flex",alignItems:"center",justifyContent:"center",height:120}}>
+    <div style={{width:28,height:28,border:"3px solid #222",borderTop:"3px solid #e8c547",borderRadius:"50%",animation:"spin 0.8s linear infinite"}}/>
+    <style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
+  </div>;
+}
+
+// ── Chart ────────────────────────────────────────────────────────────────────
+function Chart({txs}) {
+  const data = chartPts(txs);
+  const vals = data.flatMap(d=>[d.tina,d.jt]);
+  const mx = Math.max(1,...vals.map(Math.abs));
+  const H=110, mid=H/2;
+  const y = v => mid-(v/(mx*1.3))*(H/2);
+  const x = (i,n) => (i/(n-1))*100;
+  const path = key => data.map((d,i)=>`${i?"L":"M"} ${x(i,data.length).toFixed(1)} ${y(d[key]).toFixed(1)}`).join(" ");
+  return (
+    <div style={{background:"#0d0d0d",borderRadius:14,padding:14,border:"1px solid #222"}}>
+      <div style={{display:"flex",justifyContent:"space-between",marginBottom:10}}>
+        <span style={{fontSize:11,color:"#555",textTransform:"uppercase",letterSpacing:"0.1em"}}>7-Day Trend</span>
+        <div style={{display:"flex",gap:12}}>
+          {SPOUSES.map(s=><div key={s.id} style={{display:"flex",alignItems:"center",gap:5}}><div style={{width:18,height:2,background:s.color}}/><span style={{fontSize:10,color:"#666"}}>{s.name}</span></div>)}
+        </div>
+      </div>
+      <svg viewBox={`0 0 100 ${H}`} style={{width:"100%",height:H,display:"block"}}>
+        <line x1="0" y1={mid} x2="100" y2={mid} stroke="#2a2a2a" strokeWidth="0.5" strokeDasharray="2,2"/>
+        {SPOUSES.map(s=>(
+          <g key={s.id}>
+            <path d={`${path(s.id)} L ${x(data.length-1,data.length)} ${mid} L 0 ${mid} Z`} fill={s.color} fillOpacity="0.07"/>
+            <path d={path(s.id)} fill="none" stroke={s.color} strokeWidth="1.5" strokeLinejoin="round" strokeLinecap="round"/>
+            {data.map((d,i)=><circle key={i} cx={x(i,data.length)} cy={y(d[s.id])} r="1.8" fill={s.color}/>)}
+          </g>
+        ))}
+      </svg>
+      <div style={{display:"flex",justifyContent:"space-between",marginTop:4}}>
+        {data.filter((_,i)=>i%2===0).map((d,i)=><span key={i} style={{fontSize:9,color:"#3a3a3a"}}>{d.label}</span>)}
+      </div>
+    </div>
+  );
+}
+
+// ── Transaction Card ──────────────────────────────────────────────────────────
+function TxCard({tx, me, onAccept, onDispute}) {
+  const cat = CATEGORIES.find(c=>c.id===tx.category);
+  const incoming = tx.from_user!==tx.to_user && tx.to_user===me;
+  const pend=tx.status==="pending", disp=tx.status==="disputed";
+  const accent = pend?"#e8c547":disp?"#e87c9a":null;
+  return (
+    <div style={{background:"#151515",border:`1px solid ${accent||"#222"}`,borderRadius:12,padding:"13px 15px",marginBottom:8,position:"relative",overflow:"hidden"}}>
+      {accent && <div style={{position:"absolute",top:0,left:0,right:0,height:2,background:accent}}/>}
+      <div style={{display:"flex",gap:10}}>
+        <span style={{fontSize:19,marginTop:1}}>{cat?.emoji}</span>
+        <div style={{flex:1}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+            <span style={{fontSize:13,fontWeight:600,color:"#eee"}}>{tx.label}</span>
+            <span style={{fontFamily:"monospace",fontSize:13,fontWeight:700,color:tx.type==="deposit"?"#6de86d":"#e86d6d",marginLeft:8,flexShrink:0}}>{tx.type==="deposit"?"+":"-"}{tx.pts}</span>
+          </div>
+          {tx.note?<div style={{fontSize:11,color:"#666",marginTop:2}}>{tx.note}</div>:null}
+          <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:6,alignItems:"center"}}>
+            <span style={{fontSize:10,color:"#444"}}>{ago(tx.ts)}</span>
+            {tx.from_user!==tx.to_user && <span style={{fontSize:10,padding:"1px 7px",borderRadius:20,background:"#1e1e1e",color:"#777"}}>{tx.from_user===me?"⚡ you charged":"⚡ charged by partner"}</span>}
+            {pend && <span style={{fontSize:10,padding:"1px 7px",borderRadius:20,background:"#1a1400",color:"#e8c547",border:"1px solid #4a3a00"}}>Pending</span>}
+            {disp && <span style={{fontSize:10,padding:"1px 7px",borderRadius:20,background:"#1a0012",color:"#e87c9a",border:"1px solid #4a002a"}}>Disputed</span>}
+            {tx.status==="accepted" && <span style={{fontSize:10,color:"#3a7a3a"}}>✓</span>}
+          </div>
+          {(pend||disp) && incoming && (
+            <div style={{display:"flex",gap:7,marginTop:9}}>
+              <button onClick={()=>onAccept(tx.id)} style={{flex:1,padding:"5px 0",borderRadius:7,border:"1px solid #3a8a3a",background:"#0f2a0f",color:"#6de86d",fontSize:11,fontWeight:600,cursor:"pointer"}}>Accept</button>
+              <button onClick={()=>onDispute(tx)} style={{flex:1,padding:"5px 0",borderRadius:7,border:"1px solid #4a3a00",background:"#1a1400",color:"#e8c547",fontSize:11,fontWeight:600,cursor:"pointer"}}>Dispute</button>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Wish Card ─────────────────────────────────────────────────────────────────
+function WishCard({w, me, onAccept, onDecline, onFulfill}) {
+  const [pricing,setPricing]=useState(false);
+  const [proposed,setProposed]=useState(3);
+  const isReq=w.from_user===me, isRes=w.to_user===me;
+  const pend=w.status==="pending",acc=w.status==="accepted",ful=w.status==="fulfilled";
+  const sColor=pend?"#e8c547":acc?"#7ee8c3":ful?"#6de86d":"#555";
+  const sBorder=pend?"#4a3a00":acc?"#1a4a3a":ful?"#1a4a1a":"#2a2a2a";
+  const sBg=pend?"#140f00":acc?"#001a14":ful?"#001400":"#111";
+  return (
+    <div style={{background:"#151515",border:`1px solid ${pend&&isRes?"#9b8fe8":"#222"}`,borderRadius:14,padding:"13px 15px",marginBottom:10,position:"relative",overflow:"hidden"}}>
+      {pend&&isRes && <div style={{position:"absolute",top:0,left:0,right:0,height:2,background:"#9b8fe8"}}/>}
+      <div style={{display:"flex",gap:11}}>
+        <div style={{width:42,height:42,borderRadius:11,background:"#1c1c1c",display:"flex",alignItems:"center",justifyContent:"center",fontSize:21,flexShrink:0}}>{w.emoji}</div>
+        <div style={{flex:1}}>
+          <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start"}}>
+            <span style={{fontSize:13,fontWeight:600,color:"#eee"}}>{w.label}</span>
+            {w.pts && <span style={{fontFamily:"monospace",fontSize:12,fontWeight:700,color:"#e86d6d",marginLeft:8}}>-{w.pts} pts</span>}
+          </div>
+          {w.note && <div style={{fontSize:11,color:"#666",marginTop:2}}>{w.note}</div>}
+          <div style={{display:"flex",flexWrap:"wrap",gap:6,marginTop:6,alignItems:"center"}}>
+            <span style={{fontSize:10,color:"#444"}}>{ago(w.ts)}</span>
+            <span style={{fontSize:10,padding:"1px 7px",borderRadius:20,background:sBg,color:sColor,border:`1px solid ${sBorder}`}}>{pend?"⏳ Awaiting":acc?"✓ Accepted":ful?"🎉 Fulfilled!":"✗ Declined"}</span>
+            <span style={{fontSize:10,color:"#444"}}>{isReq?"You requested":"They requested"}</span>
+          </div>
+          {pend&&isRes&&!pricing && (
+            <div style={{display:"flex",gap:7,marginTop:9}}>
+              <button onClick={()=>setPricing(true)} style={{flex:1,padding:"6px 0",borderRadius:7,border:"1px solid #5a4a9a",background:"#110d1e",color:"#9b8fe8",fontSize:11,fontWeight:600,cursor:"pointer"}}>Name the price 💰</button>
+              <button onClick={()=>onDecline(w.id)} style={{padding:"6px 12px",borderRadius:7,border:"1px solid #2a2a2a",background:"#1a1a1a",color:"#555",fontSize:11,cursor:"pointer"}}>Decline</button>
+            </div>
+          )}
+          {pend&&isRes&&pricing && (
+            <div style={{marginTop:9}}>
+              <div style={{fontSize:10,color:"#9b8fe8",marginBottom:6,letterSpacing:"0.06em"}}>SET THE POINT COST</div>
+              <div style={{display:"flex",gap:5,marginBottom:8}}>
+                {[1,2,3,4,5].map(v=><button key={v} onClick={()=>setProposed(v)} style={{flex:1,padding:"7px 0",borderRadius:7,border:`1.5px solid ${proposed===v?"#9b8fe8":"#222"}`,background:proposed===v?"#110d1e":"#0d0d0d",color:proposed===v?"#9b8fe8":"#555",fontSize:13,fontWeight:700,cursor:"pointer"}}>{v}</button>)}
+              </div>
+              <div style={{display:"flex",gap:7}}>
+                <button onClick={()=>onAccept(w.id,proposed)} style={{flex:1,padding:"7px 0",borderRadius:7,border:"1px solid #2a7a6a",background:"#051a15",color:"#7ee8c3",fontSize:11,fontWeight:600,cursor:"pointer"}}>Accept — {proposed} pts</button>
+                <button onClick={()=>setPricing(false)} style={{padding:"7px 10px",borderRadius:7,border:"1px solid #222",background:"#151515",color:"#555",fontSize:11,cursor:"pointer"}}>Back</button>
+              </div>
+            </div>
+          )}
+          {acc&&isReq && (
+            <div style={{marginTop:9}}>
+              <div style={{fontSize:11,color:"#7ee8c3",marginBottom:6}}>Partner accepted! Costs <strong style={{color:"#fff"}}>{w.pts} pts</strong> when fulfilled.</div>
+              <button onClick={()=>onFulfill(w.id,w.pts)} style={{width:"100%",padding:"7px 0",borderRadius:7,border:"1px solid #2a7a2a",background:"#051505",color:"#6de86d",fontSize:11,fontWeight:600,cursor:"pointer"}}>Mark as Fulfilled 🎉</button>
+            </div>
+          )}
+          {acc&&isRes && <div style={{marginTop:7,fontSize:11,color:"#7ee8c3"}}>You agreed for <strong style={{color:"#fff"}}>{w.pts} pts</strong> — time to deliver! 😊</div>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+// ── Sheet wrapper ────────────────────────────────────────────────────────────
+function Sheet({onClose,title,subtitle,accent,children}) {
+  return (
+    <div style={{position:"fixed",inset:0,background:"rgba(0,0,0,0.88)",display:"flex",alignItems:"flex-end",justifyContent:"center",zIndex:1000}} onClick={e=>e.target===e.currentTarget&&onClose()}>
+      <div style={{background:"#0f0f0f",borderRadius:"18px 18px 0 0",padding:"22px 18px 36px",width:"100%",maxWidth:480,maxHeight:"88vh",overflowY:"auto",border:`1px solid ${accent||"#222"}`,borderBottom:"none"}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"flex-start",marginBottom:subtitle?4:18}}>
+          <div>
+            <h3 style={{margin:0,fontSize:18,fontWeight:700,color:"#f0f0f0"}}>{title}</h3>
+            {subtitle && <p style={{margin:"3px 0 14px",fontSize:11,color:"#555"}}>{subtitle}</p>}
+          </div>
+          <button onClick={onClose} style={{background:"none",border:"none",color:"#555",fontSize:22,cursor:"pointer",lineHeight:1,marginTop:-2}}>×</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+// ── Add Transaction Modal ────────────────────────────────────────────────────
+function AddTxModal({me,onClose,onAdd}) {
+  const [step,setStep]=useState("type");
+  const [type,setType]=useState(null);
+  const [cat,setCat]=useState(null);
+  const [label,setLabel]=useState("");
+  const [pts,setPts]=useState(2);
+  const [note,setNote]=useState("");
+  const [charge,setCharge]=useState(false);
+  const [saving,setSaving]=useState(false);
+  const other=SPOUSES.find(s=>s.id!==me);
+
+  const submit=async()=>{
+    setSaving(true);
+    await onAdd({from_user:me,to_user:charge?other.id:me,category:cat,label,pts,type,status:charge?"pending":"accepted",ts:Date.now(),note});
+    onClose();
+  };
+
+  const titles={type:"What happened?",category:"Pick a category",preset:"Pick a preset",confirm:"Review & submit"};
+  return (
+    <Sheet onClose={onClose} title={titles[step]} accent="#2a2a00">
+      {step==="type" && (
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:10}}>
+          {[{v:"deposit",emoji:"⬆️",label:"Deposit",desc:"I did something good",bg:"#0d1e0d",border:"#2a6a2a",col:"#6de86d"},{v:"withdrawal",emoji:"⬇️",label:"Withdrawal",desc:"Something cost points",bg:"#1e0d0d",border:"#6a2a2a",col:"#e86d6d"}].map(o=>(
+            <button key={o.v} onClick={()=>{setType(o.v);setStep("category");}} style={{background:o.bg,border:`1.5px solid ${o.border}`,borderRadius:14,padding:"18px 10px",cursor:"pointer",textAlign:"center"}}>
+              <div style={{fontSize:30,marginBottom:7}}>{o.emoji}</div>
+              <div style={{fontSize:14,fontWeight:700,color:o.col}}>{o.label}</div>
+              <div style={{fontSize:11,color:"#666",marginTop:3}}>{o.desc}</div>
+            </button>
+          ))}
+        </div>
+      )}
+      {step==="category" && (
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr 1fr",gap:8}}>
+          {CATEGORIES.map(c=>(
+            <button key={c.id} onClick={()=>{setCat(c.id);setStep("preset");}} style={{background:"#151515",border:"1.5px solid #222",borderRadius:12,padding:"14px 6px",cursor:"pointer",textAlign:"center"}} onMouseEnter={e=>e.currentTarget.style.borderColor=c.color} onMouseLeave={e=>e.currentTarget.style.borderColor="#222"}>
+              <div style={{fontSize:22,marginBottom:5}}>{c.emoji}</div>
+              <div style={{fontSize:10,color:"#bbb",fontWeight:600}}>{c.label}</div>
+            </button>
+          ))}
+        </div>
+      )}
+      {step==="preset" && (
+        <div>
+          {(PRESETS[cat]||[]).filter(p=>p.type===type).map((p,i)=>(
+            <button key={i} onClick={()=>{setLabel(p.label);setPts(p.pts);setStep("confirm");}} style={{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",background:"#151515",border:"1px solid #222",borderRadius:10,padding:"11px 14px",marginBottom:7,cursor:"pointer"}}>
+              <span style={{fontSize:13,color:"#eee"}}>{p.label}</span>
+              <span style={{fontFamily:"monospace",fontSize:12,fontWeight:700,color:type==="deposit"?"#6de86d":"#e86d6d"}}>{type==="deposit"?"+":"-"}{p.pts}</span>
+            </button>
+          ))}
+          <button onClick={()=>setStep("confirm")} style={{width:"100%",padding:"11px",borderRadius:10,border:"1px dashed #333",background:"transparent",color:"#666",fontSize:13,cursor:"pointer",marginTop:3}}>+ Custom</button>
+        </div>
+      )}
+      {step==="confirm" && (
+        <div>
+          <input value={label} onChange={e=>setLabel(e.target.value)} placeholder="Label..." style={{width:"100%",background:"#151515",border:"1px solid #222",borderRadius:10,color:"#eee",padding:"11px 13px",fontSize:14,outline:"none",marginBottom:12}}/>
+          <div style={{marginBottom:12}}>
+            <div style={{fontSize:11,color:"#555",marginBottom:6,textTransform:"uppercase",letterSpacing:"0.07em"}}>Points: {pts}</div>
+            <div style={{display:"flex",gap:6}}>
+              {[1,2,3,4,5].map(v=><button key={v} onClick={()=>setPts(v)} style={{flex:1,padding:"9px 0",borderRadius:8,border:`1.5px solid ${pts===v?(type==="deposit"?"#3a8a3a":"#8a3a3a"):"#222"}`,background:pts===v?(type==="deposit"?"#0d1e0d":"#1e0d0d"):"#111",color:pts===v?(type==="deposit"?"#6de86d":"#e86d6d"):"#666",fontSize:14,fontWeight:700,cursor:"pointer"}}>{v}</button>)}
+            </div>
+          </div>
+          <textarea value={note} onChange={e=>setNote(e.target.value)} placeholder="Note (optional)" rows={2} style={{width:"100%",background:"#151515",border:"1px solid #222",borderRadius:10,color:"#bbb",padding:"11px 13px",fontSize:12,resize:"none",outline:"none",marginBottom:12}}/>
+          <div style={{display:"flex",alignItems:"center",gap:10,marginBottom:16,cursor:"pointer"}} onClick={()=>setCharge(!charge)}>
+            <div style={{width:42,height:22,borderRadius:11,background:charge?"#e8c547":"#222",position:"relative",transition:"background 0.2s",flexShrink:0}}>
+              <div style={{position:"absolute",top:2,left:charge?21:2,width:18,height:18,borderRadius:"50%",background:"#fff",transition:"left 0.2s"}}/>
+            </div>
+            <span style={{fontSize:12,color:charge?"#e8c547":"#555"}}>{charge?`⚡ Charging ${other.name} — needs acceptance`:"Log it yourself"}</span>
+          </div>
+          <button onClick={submit} disabled={!label||saving} style={{width:"100%",padding:"14px",borderRadius:12,background:type==="deposit"?"#0d1e0d":"#1e0d0d",border:`1.5px solid ${type==="deposit"?"#3a8a3a":"#8a3a3a"}`,color:type==="deposit"?"#6de86d":"#e86d6d",fontSize:14,fontWeight:700,cursor:label&&!saving?"pointer":"not-allowed",opacity:label&&!saving?1:0.5}}>
+            {saving?"Saving...":"Submit "+( type==="deposit"?"Deposit":"Withdrawal")}
+          </button>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+// ── Dispute Modal ─────────────────────────────────────────────────────────────
+function DisputeModal({tx,onClose,onSubmit}) {
+  const [p,setP]=useState(tx.pts);
+  const [reason,setReason]=useState("");
+  const [saving,setSaving]=useState(false);
+  return (
+    <Sheet onClose={onClose} title="Dispute Transaction" accent="#3a0020">
+      <p style={{fontSize:12,color:"#666",marginTop:0,marginBottom:16}}>"{tx.label}" is logged as {tx.pts} pts. Counter-propose:</p>
+      <div style={{display:"flex",gap:6,marginBottom:14}}>
+        {[1,2,3,4,5].map(v=><button key={v} onClick={()=>setP(v)} style={{flex:1,padding:"9px 0",borderRadius:8,border:`1.5px solid ${p===v?"#e87c9a":"#222"}`,background:p===v?"#1a0010":"#111",color:p===v?"#e87c9a":"#666",fontSize:14,fontWeight:700,cursor:"pointer"}}>{v}</button>)}
+      </div>
+      <textarea value={reason} onChange={e=>setReason(e.target.value)} placeholder="Why?" rows={3} style={{width:"100%",background:"#151515",border:"1px solid #222",borderRadius:10,color:"#bbb",padding:"11px 13px",fontSize:12,resize:"none",outline:"none",marginBottom:12}}/>
+      <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+        <button onClick={onClose} style={{padding:"12px",borderRadius:10,border:"1px solid #222",background:"#151515",color:"#666",fontSize:13,cursor:"pointer"}}>Cancel</button>
+        <button onClick={async()=>{setSaving(true);await onSubmit(tx.id,p,reason);onClose();}} disabled={saving} style={{padding:"12px",borderRadius:10,border:"1px solid #7a003a",background:"#1a0010",color:"#e87c9a",fontSize:13,fontWeight:700,cursor:"pointer",opacity:saving?0.5:1}}>{saving?"Saving...":"Dispute"}</button>
+      </div>
+    </Sheet>
+  );
+}
+
+// ── Wish Modal ────────────────────────────────────────────────────────────────
+function WishModal({me,onClose,onAdd}) {
+  const [step,setStep]=useState("pick");
+  const [sel,setSel]=useState(null);
+  const [cLabel,setCLabel]=useState("");
+  const [cEmoji,setCEmoji]=useState("✨");
+  const [note,setNote]=useState("");
+  const [saving,setSaving]=useState(false);
+  const other=SPOUSES.find(s=>s.id!==me);
+
+  const submit=async()=>{
+    setSaving(true);
+    await onAdd({from_user:me,to_user:other.id,emoji:sel.emoji,label:sel.label,note,status:"pending",pts:null,ts:Date.now()});
+    onClose();
+  };
+
+  return (
+    <Sheet onClose={onClose} title={step==="pick"?"Make a Wish ✨":step==="custom"?"Custom Request":"Send Your Wish"} subtitle={step==="pick"?`${other.name} names the price — you get to cash in.`:null} accent="#2a1a4a">
+      {step==="pick" && (
+        <div>
+          <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8}}>
+            {WISH_PRESETS.map((w,i)=>(
+              <button key={i} onClick={()=>{setSel(w);setStep("confirm");}} style={{background:"#151515",border:"1px solid #222",borderRadius:12,padding:"13px 11px",cursor:"pointer",textAlign:"left"}} onMouseEnter={e=>e.currentTarget.style.borderColor="#9b8fe8"} onMouseLeave={e=>e.currentTarget.style.borderColor="#222"}>
+                <div style={{fontSize:20,marginBottom:5}}>{w.emoji}</div>
+                <div style={{fontSize:12,fontWeight:600,color:"#eee",marginBottom:2}}>{w.label}</div>
+                <div style={{fontSize:10,color:"#4a4a4a",lineHeight:1.3}}>{w.hint}</div>
+              </button>
+            ))}
+          </div>
+          <button onClick={()=>setStep("custom")} style={{width:"100%",marginTop:10,padding:"13px",borderRadius:12,border:"1px dashed #2a1a4a",background:"transparent",color:"#9b8fe8",fontSize:13,cursor:"pointer"}}>✏️ Custom request</button>
+        </div>
+      )}
+      {step==="custom" && (
+        <div>
+          <div style={{display:"flex",gap:9,marginBottom:12}}>
+            <input value={cEmoji} onChange={e=>setCEmoji(e.target.value)} maxLength={2} style={{width:50,height:50,background:"#151515",border:"1px solid #222",borderRadius:10,color:"#eee",fontSize:20,textAlign:"center",outline:"none",flexShrink:0}}/>
+            <input value={cLabel} onChange={e=>setCLabel(e.target.value)} placeholder="What do you want?" style={{flex:1,background:"#151515",border:"1px solid #222",borderRadius:10,color:"#eee",padding:"0 13px",fontSize:14,outline:"none"}}/>
+          </div>
+          <button onClick={()=>{setSel({emoji:cEmoji,label:cLabel});setStep("confirm");}} disabled={!cLabel} style={{width:"100%",padding:"13px",borderRadius:10,border:"1px solid #5a4a8a",background:"#110d1e",color:"#9b8fe8",fontSize:14,fontWeight:700,cursor:cLabel?"pointer":"not-allowed",opacity:cLabel?1:0.4}}>Continue →</button>
+        </div>
+      )}
+      {step==="confirm"&&sel && (
+        <div>
+          <div style={{background:"#151515",border:"1px solid #2a1a4a",borderRadius:14,padding:14,marginBottom:12,display:"flex",alignItems:"center",gap:12}}>
+            <span style={{fontSize:28}}>{sel.emoji}</span>
+            <div>
+              <div style={{fontSize:14,fontWeight:600,color:"#eee"}}>{sel.label}</div>
+              <div style={{fontSize:11,color:"#555",marginTop:2}}>{other.name} will set the point cost</div>
+            </div>
+          </div>
+          <textarea value={note} onChange={e=>setNote(e.target.value)} placeholder={`Add context for ${other.name}...`} rows={3} style={{width:"100%",background:"#151515",border:"1px solid #222",borderRadius:10,color:"#bbb",padding:"11px 13px",fontSize:12,resize:"none",outline:"none",marginBottom:12}}/>
+          <button onClick={submit} disabled={saving} style={{width:"100%",padding:"14px",borderRadius:12,background:"#110d1e",border:"1.5px solid #5a4a8a",color:"#9b8fe8",fontSize:14,fontWeight:700,cursor:"pointer",opacity:saving?0.5:1}}>{saving?"Sending...":"✨ Send to "+other.name}</button>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
+// ── Login Screen ──────────────────────────────────────────────────────────────
+function Login({onLogin}) {
+  const [input,setInput]=useState("");
+  const [err,setErr]=useState(false);
+
+  const attempt=()=>{
+    const match=SPOUSES.find(s=>s.passcode===input.toLowerCase().trim());
+    if(match) onLogin(match.id);
+    else { setErr(true); setTimeout(()=>setErr(false),1200); }
+  };
+
+  return (
+    <div style={{minHeight:"100vh",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"center",padding:32,background:"#0a0a0a"}}>
+      <div style={{fontSize:32,fontWeight:800,letterSpacing:"-0.02em",marginBottom:4}}>Love<span style={{color:"#e8c547"}}>ledger</span></div>
+      <div style={{fontSize:11,color:"#444",letterSpacing:"0.1em",marginBottom:48}}>THE RELATIONSHIP BALANCE SHEET</div>
+      <div style={{width:"100%",maxWidth:320}}>
+        <div style={{fontSize:12,color:"#555",marginBottom:10,textAlign:"center"}}>Enter your name to sign in</div>
+        <input
+          value={input}
+          onChange={e=>{setInput(e.target.value);setErr(false);}}
+          onKeyDown={e=>e.key==="Enter"&&attempt()}
+          placeholder="tina or jt"
+          autoCapitalize="none"
+          autoCorrect="off"
+          style={{width:"100%",background:"#151515",border:`1.5px solid ${err?"#e86d6d":"#2a2a2a"}`,borderRadius:12,color:"#eee",padding:"14px 16px",fontSize:16,outline:"none",textAlign:"center",letterSpacing:"0.05em",transition:"border-color 0.2s"}}
+        />
+        <button onClick={attempt} style={{width:"100%",marginTop:12,padding:"14px",borderRadius:12,background:"#e8c547",border:"none",color:"#0a0a0a",fontSize:15,fontWeight:800,cursor:"pointer"}}>Sign In →</button>
+        {err && <div style={{textAlign:"center",color:"#e86d6d",fontSize:12,marginTop:10}}>Not recognized — try "tina" or "jt"</div>}
+      </div>
+    </div>
+  );
+}
+
+// ── Main App ──────────────────────────────────────────────────────────────────
+function App() {
+  const [me,setMe]=useState(()=>localStorage.getItem("ll_user")||null);
+  const [txs,setTxs]=useState([]);
+  const [wishes,setWishes]=useState([]);
+  const [loading,setLoading]=useState(true);
+  const [showAdd,setShowAdd]=useState(false);
+  const [showWish,setShowWish]=useState(false);
+  const [dispute,setDispute]=useState(null);
+  const [tab,setTab]=useState("feed");
+
+  const login=(id)=>{ localStorage.setItem("ll_user",id); setMe(id); };
+  const logout=()=>{ localStorage.removeItem("ll_user"); setMe(null); };
+
+  // Load data
+  useEffect(()=>{
+    if(!me) return;
+    setLoading(true);
+    Promise.all([
+      db.from("transactions").select("*").order("ts",{ascending:false}),
+      db.from("wishes").select("*").order("ts",{ascending:false}),
+    ]).then(([{data:t},{data:w}])=>{
+      setTxs(t||[]);
+      setWishes(w||[]);
+      setLoading(false);
+    });
+  },[me]);
+
+  // Realtime subscriptions
+  useEffect(()=>{
+    if(!me) return;
+    const txSub = db.channel("tx-changes").on("postgres_changes",{event:"*",schema:"public",table:"transactions"},payload=>{
+      if(payload.eventType==="INSERT") setTxs(p=>[payload.new,...p]);
+      if(payload.eventType==="UPDATE") setTxs(p=>p.map(t=>t.id===payload.new.id?payload.new:t));
+      if(payload.eventType==="DELETE") setTxs(p=>p.filter(t=>t.id!==payload.old.id));
+    }).subscribe();
+
+    const wishSub = db.channel("wish-changes").on("postgres_changes",{event:"*",schema:"public",table:"wishes"},payload=>{
+      if(payload.eventType==="INSERT") setWishes(p=>[payload.new,...p]);
+      if(payload.eventType==="UPDATE") setWishes(p=>p.map(w=>w.id===payload.new.id?payload.new:w));
+      if(payload.eventType==="DELETE") setWishes(p=>p.filter(w=>w.id!==payload.old.id));
+    }).subscribe();
+
+    return ()=>{ db.removeChannel(txSub); db.removeChannel(wishSub); };
+  },[me]);
+
+  if(!me) return <Login onLogin={login}/>;
+
+  const other=SPOUSES.find(s=>s.id!==me);
+  const cur=SPOUSES.find(s=>s.id===me);
+  const myBal=useMemo(()=>bal(txs,me),[txs,me]);
+  const theirBal=useMemo(()=>bal(txs,other.id),[txs,other.id]);
+
+  const myTxs=useMemo(()=>txs.filter(t=>t.to_user===me||(t.from_user===me&&t.to_user!==me)),[txs,me]);
+  const myWishes=useMemo(()=>wishes.filter(w=>w.from_user===me||w.to_user===me),[wishes,me]);
+  const pendTx=txs.filter(t=>t.to_user===me&&t.status==="pending");
+  const pendWish=wishes.filter(w=>w.to_user===me&&w.status==="pending");
+
+  // DB actions
+  const addTx=async(data)=>{ await db.from("transactions").insert([data]); };
+  const addWish=async(data)=>{ await db.from("wishes").insert([data]); };
+  const acceptTx=async(id)=>{ await db.from("transactions").update({status:"accepted"}).eq("id",id); };
+  const disputeTxFn=async(id,pts,note)=>{ await db.from("transactions").update({status:"disputed",pts,note}).eq("id",id); };
+  const acceptWish=async(id,pts)=>{ await db.from("wishes").update({status:"accepted",pts}).eq("id",id); };
+  const declineWish=async(id)=>{ await db.from("wishes").update({status:"declined"}).eq("id",id); };
+  const fulfillWish=async(id,pts)=>{
+    const wish=wishes.find(w=>w.id===id);
+    await Promise.all([
+      db.from("wishes").update({status:"fulfilled"}).eq("id",id),
+      db.from("transactions").insert([{from_user:wish.from_user,to_user:wish.from_user,category:"romance",label:`✨ Redeemed: ${wish.label}`,pts,type:"withdrawal",status:"accepted",ts:Date.now(),note:""}]),
+    ]);
+  };
+
+  const TABS=[
+    {id:"feed",label:"Activity",dot:pendTx.length>0?"#e8c547":null},
+    {id:"wishes",label:"✨ Wishes",dot:pendWish.length>0?"#9b8fe8":null},
+    {id:"chart",label:"Trend",dot:null},
+  ];
+
+  return (
+    <div style={{minHeight:"100vh",background:"#0a0a0a",color:"#f0f0f0",maxWidth:480,margin:"0 auto"}}>
+      {/* Sticky header */}
+      <div style={{padding:"16px 16px 0",position:"sticky",top:0,background:"#0a0a0a",zIndex:10}}>
+        <div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:12}}>
+          <div>
+            <div style={{fontSize:20,fontWeight:800,letterSpacing:"-0.02em"}}>Love<span style={{color:"#e8c547"}}>ledger</span></div>
+            <div style={{fontSize:9,color:"#444",letterSpacing:"0.08em"}}>THE RELATIONSHIP BALANCE SHEET</div>
+          </div>
+          <div style={{display:"flex",alignItems:"center",gap:8}}>
+            <div style={{display:"flex",background:"#151515",borderRadius:10,padding:3,border:"1px solid #222",gap:3}}>
+              {SPOUSES.map(s=>(
+                <div key={s.id} style={{padding:"5px 11px",borderRadius:7,background:me===s.id?s.color+"20":"transparent",color:me===s.id?s.color:"#555",fontSize:12,fontWeight:700,outline:me===s.id?`1px solid ${s.color}44`:"none"}}>{s.name}</div>
+              ))}
+            </div>
+            <button onClick={logout} style={{background:"none",border:"none",color:"#444",fontSize:11,cursor:"pointer",padding:"4px 6px"}}>↩</button>
+          </div>
+        </div>
+
+        <div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:8,marginBottom:12}}>
+          {[{s:cur,b:myBal,lbl:"Your balance"},{s:other,b:theirBal,lbl:`${other.name}'s balance`}].map(({s,b,lbl})=>(
+            <div key={s.id} style={{background:"#111",border:"1px solid #1e1e1e",borderRadius:14,padding:"11px 12px"}}>
+              <div style={{display:"flex",alignItems:"center",gap:7,marginBottom:7}}>
+                <Avatar s={s} size={24}/>
+                <span style={{fontSize:10,color:"#555"}}>{lbl}</span>
+              </div>
+              <BalPill n={b}/>
+            </div>
+          ))}
+        </div>
+
+        <div style={{display:"flex",borderBottom:"1px solid #1a1a1a"}}>
+          {TABS.map(t=>(
+            <button key={t.id} onClick={()=>setTab(t.id)} style={{flex:1,padding:"9px 0",border:"none",background:"none",cursor:"pointer",fontSize:12,fontWeight:600,color:tab===t.id?"#e8c547":"#4a4a4a",borderBottom:tab===t.id?"2px solid #e8c547":"2px solid transparent",transition:"all 0.15s",position:"relative"}}>
+              {t.label}
+              {t.dot && <span style={{position:"absolute",top:7,right:"14%",width:6,height:6,borderRadius:"50%",background:t.dot}}/>}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Content */}
+      <div style={{padding:"14px 16px 110px"}}>
+        {loading && <Spinner/>}
+
+        {!loading && tab==="feed" && (
+          <>
+            {pendTx.length>0 && <div style={{background:"#141000",border:"1px solid #3a2a00",borderRadius:10,padding:"9px 13px",marginBottom:12,display:"flex",gap:8,alignItems:"center"}}><span>⚡</span><span style={{fontSize:12,color:"#e8c547"}}>{pendTx.length} charge{pendTx.length>1?"s":""} need your response</span></div>}
+            {myTxs.length===0
+              ? <div style={{textAlign:"center",color:"#333",padding:"48px 0",fontSize:13}}>No transactions yet — tap + to add one!</div>
+              : myTxs.map(t=><TxCard key={t.id} tx={t} me={me} onAccept={acceptTx} onDispute={setDispute}/>)
+            }
+          </>
+        )}
+
+        {!loading && tab==="wishes" && (
+          <>
+            {pendWish.length>0 && <div style={{background:"#0f0a1a",border:"1px solid #3a2a5a",borderRadius:10,padding:"9px 13px",marginBottom:12,display:"flex",gap:8,alignItems:"center"}}><span>✨</span><span style={{fontSize:12,color:"#9b8fe8"}}>{other.name} made {pendWish.length} wish{pendWish.length>1?"es":""} — you name the price!</span></div>}
+            {myWishes.length===0
+              ? <div style={{textAlign:"center",padding:"48px 0"}}><div style={{fontSize:40,marginBottom:10}}>✨</div><div style={{color:"#444",fontSize:13}}>No wishes yet. Tap ✨ to make one.</div></div>
+              : myWishes.map(w=><WishCard key={w.id} w={w} me={me} onAccept={acceptWish} onDecline={declineWish} onFulfill={fulfillWish}/>)
+            }
+          </>
+        )}
+
+        {!loading && tab==="chart" && (
+          <div>
+            <Chart txs={txs}/>
+            <div style={{fontSize:11,color:"#333",textAlign:"center",marginTop:14}}>Accepted transactions only</div>
+          </div>
+        )}
+      </div>
+
+      {/* FABs */}
+      <div style={{position:"fixed",bottom:26,left:"50%",transform:"translateX(-50%)",maxWidth:480,width:"100%",padding:"0 18px",boxSizing:"border-box",display:"flex",justifyContent:"flex-end",gap:10,pointerEvents:"none"}}>
+        <button onClick={()=>setShowWish(true)} style={{width:50,height:50,borderRadius:"50%",background:"#110d1e",border:"1.5px solid #5a4a8a",cursor:"pointer",fontSize:20,display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 4px 18px rgba(155,143,232,0.25)",pointerEvents:"all"}}>✨</button>
+        <button onClick={()=>setShowAdd(true)} style={{width:54,height:54,borderRadius:"50%",background:"#e8c547",border:"none",cursor:"pointer",fontSize:24,fontWeight:700,display:"flex",alignItems:"center",justifyContent:"center",boxShadow:"0 4px 22px rgba(232,197,71,0.35)",pointerEvents:"all",color:"#0a0a0a"}}>+</button>
+      </div>
+
+      {showAdd && <AddTxModal me={me} onClose={()=>setShowAdd(false)} onAdd={addTx}/>}
+      {showWish && <WishModal me={me} onClose={()=>setShowWish(false)} onAdd={addWish}/>}
+      {dispute && <DisputeModal tx={dispute} onClose={()=>setDispute(null)} onSubmit={disputeTxFn}/>}
+    </div>
+  );
+}
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App/>);
+</script>
+</body>
+</html>
